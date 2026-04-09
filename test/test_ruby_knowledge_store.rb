@@ -55,7 +55,65 @@ class TestRubyKnowledgeStore < Test::Unit::TestCase
     assert_equal 1, stats[:by_source]['ruby/ruby:trunk']
   end
 
-  # 4. Migrator.run で memories テーブルが存在すること
+  # 4. embedding 入力にソースプレフィックスが付与されること
+  def test_embedding_text_has_source_prefix
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    store.store('GC改善の詳細', source: 'ruby/ruby:trunk/article')
+    assert_match(/\ACRuby trunk 最新変更記事: /, embedder.last_input)
+    store.close
+  end
+
+  # 5. rurema source のプレフィックスにクラス名が含まれること
+  def test_embedding_text_rurema_class_prefix
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    store.store('文字列クラスの説明', source: 'rurema/doctree:ruby4.0/_builtin#String')
+    assert_match(/Ruby 4\.0 String クラス/, embedder.last_input)
+    store.close
+  end
+
+  # 6. rurema library source のプレフィックス
+  def test_embedding_text_rurema_lib_prefix
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    store.store('YAML関連の説明', source: 'rurema/doctree:ruby4.0/yaml')
+    assert_match(/Ruby 4\.0 yaml ライブラリ rurema ドキュメント: /, embedder.last_input)
+    store.close
+  end
+
+  # 7. 長文は 2000 文字で truncate されること
+  def test_embedding_text_truncated_for_long_content
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    long_content = 'x' * 5000
+    store.store(long_content, source: 'ruby/ruby:trunk/diff')
+    assert_operator embedder.last_input.length, :<=, 2000
+    store.close
+  end
+
+  # 8. 超短文（10文字未満）は memories_vec に入らないこと
+  def test_very_short_content_skips_vec
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    id = store.store('短文', source: 'rurema/doctree:ruby4.0/_builtin#X')
+    assert_not_nil id
+
+    require 'sqlite3'
+    require 'sqlite_vec'
+    db = SQLite3::Database.new(@db_path, readonly: true)
+    db.enable_load_extension(true)
+    SqliteVec.load(db)
+    db.enable_load_extension(false)
+    vec_count = db.get_first_value('SELECT count(*) FROM memories_vec WHERE memory_id = ?', [id])
+    db.close
+
+    assert_equal 0, vec_count, 'very short content should not be in memories_vec'
+    assert_nil embedder.last_input, 'embedder should not be called for very short content'
+    store.close
+  end
+
+  # 9. Migrator.run で memories テーブルが存在すること
   def test_migrator_creates_memories_table
     # setup で既に migrator.run 済み
     # 別の DB で再確認

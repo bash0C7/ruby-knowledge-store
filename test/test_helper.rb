@@ -4,7 +4,10 @@ require 'test/unit'
 class StubEmbedder
   VECTOR_SIZE = 768
 
-  def embed(_text)
+  attr_reader :last_input
+
+  def embed(text)
+    @last_input = text
     Array.new(VECTOR_SIZE, 0.0)
   end
 end

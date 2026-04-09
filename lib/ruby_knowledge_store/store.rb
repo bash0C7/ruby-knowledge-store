@@ -18,6 +18,9 @@ module RubyKnowledgeStore
       @db.close
     end
 
+    EMBEDDING_MAX_LENGTH = 2000
+    EMBEDDING_MIN_CONTENT_LENGTH = 5
+
     # content_hash が既存なら skip（冪等）
     # @return [Integer, nil] 挿入した id、スキップなら nil
     def store(content, source:)
@@ -34,12 +37,15 @@ module RubyKnowledgeStore
       )
       id = @db.last_insert_row_id
 
-      embedding      = @embedder.embed(content)
-      embedding_blob = embedding.pack('f*')
-      @db.execute(
-        'INSERT INTO memories_vec(memory_id, embedding) VALUES (?, ?)',
-        [id, embedding_blob]
-      )
+      if content.length >= EMBEDDING_MIN_CONTENT_LENGTH
+        embedding_text = build_embedding_text(content, source)
+        embedding      = @embedder.embed(embedding_text)
+        embedding_blob = embedding.pack('f*')
+        @db.execute(
+          'INSERT INTO memories_vec(memory_id, embedding) VALUES (?, ?)',
+          [id, embedding_blob]
+        )
+      end
 
       id
     end
@@ -57,6 +63,38 @@ module RubyKnowledgeStore
       @db.enable_load_extension(true)
       SqliteVec.load(@db)
       @db.enable_load_extension(false)
+    end
+
+    def build_embedding_text(content, source)
+      prefix = source_prefix(source)
+      text = "#{prefix}#{content}"
+      text.length > EMBEDDING_MAX_LENGTH ? text[0, EMBEDDING_MAX_LENGTH] : text
+    end
+
+    def source_prefix(source)
+      case source
+      when %r{\Arurema/doctree:[^/]+/([^#]+)#(.+)\z}
+        lib, klass = $1, $2
+        "Ruby 4.0 #{klass} クラス #{lib} ライブラリ rurema ドキュメント: "
+      when %r{\Arurema/doctree:[^/]+/(.+)\z}
+        "Ruby 4.0 #{$1} ライブラリ rurema ドキュメント: "
+      when %r{\Aruby/ruby:trunk/article}
+        "CRuby trunk 最新変更記事: "
+      when %r{\Aruby/ruby:trunk/diff}
+        "CRuby trunk git diff: "
+      when %r{\Apicoruby/picoruby:trunk/article}
+        "PicoRuby trunk 最新変更記事: "
+      when %r{\Apicoruby/picoruby:trunk/diff}
+        "PicoRuby trunk git diff: "
+      when %r{\Amruby/mruby:trunk/article}
+        "mruby trunk 最新変更記事: "
+      when %r{\Amruby/mruby:trunk/diff}
+        "mruby trunk git diff: "
+      when %r{\Apicoruby/picoruby:docs/(.+)\z}
+        "PicoRuby #{$1} gem ドキュメント: "
+      else
+        ""
+      end
     end
 
     def setup_pragmas
