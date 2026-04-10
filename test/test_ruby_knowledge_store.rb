@@ -1,6 +1,7 @@
 require_relative 'test_helper'
 require 'tmpdir'
 require 'tempfile'
+require 'fileutils'
 
 $LOAD_PATH.unshift File.join(__dir__, '..', 'lib')
 require 'ruby_knowledge_store'
@@ -144,5 +145,54 @@ class TestRubyKnowledgeStore < Test::Unit::TestCase
     assert_includes columns, 'hints_json'
     assert_includes columns, 'recipe_sql'
     assert_includes columns, 'recipe_label'
+  end
+
+  # 11. Migrator は複数回 run しても失敗しないこと
+  def test_migrator_is_idempotent_across_runs
+    tmpdir = Dir.mktmpdir
+    db_path = File.join(tmpdir, 'idempotent.db')
+    migrations_dir = File.expand_path('../migrations', __dir__)
+
+    RubyKnowledgeStore::Migrator.new(db_path, migrations_dir: migrations_dir).run
+    # Second run must not raise — ALTER TABLE ADD COLUMN in 003 would fail
+    # if the migrator re-ran it.
+    RubyKnowledgeStore::Migrator.new(db_path, migrations_dir: migrations_dir).run
+
+    db = SQLite3::Database.new(db_path)
+    rows = db.execute('SELECT filename FROM _schema_migrations ORDER BY filename')
+    db.close
+    filenames = rows.flatten
+    assert_includes filenames, '001_schema.sql'
+    assert_includes filenames, '002_update_meta.sql'
+    assert_includes filenames, '003_extend_meta.sql'
+  ensure
+    FileUtils.remove_entry(tmpdir) if tmpdir
+  end
+
+  # 12. Migrator は適用済みマイグレーションを再実行しないこと
+  def test_migrator_records_new_migrations_only
+    tmpdir = Dir.mktmpdir
+    db_path = File.join(tmpdir, 'new_only.db')
+    migrations_dir = File.expand_path('../migrations', __dir__)
+
+    # First run applies everything
+    RubyKnowledgeStore::Migrator.new(db_path, migrations_dir: migrations_dir).run
+
+    db = SQLite3::Database.new(db_path)
+    initial_ts = db.execute("SELECT applied_at FROM _schema_migrations WHERE filename = '001_schema.sql'").first.first
+    db.close
+
+    sleep 0.01 # ensure any re-apply would produce a different timestamp
+
+    # Second run must skip already-applied migrations
+    RubyKnowledgeStore::Migrator.new(db_path, migrations_dir: migrations_dir).run
+
+    db = SQLite3::Database.new(db_path)
+    second_ts = db.execute("SELECT applied_at FROM _schema_migrations WHERE filename = '001_schema.sql'").first.first
+    db.close
+
+    assert_equal initial_ts, second_ts, 'already-applied migrations must not be rerun'
+  ensure
+    FileUtils.remove_entry(tmpdir) if tmpdir
   end
 end
