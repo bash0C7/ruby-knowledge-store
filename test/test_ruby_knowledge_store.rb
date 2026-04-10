@@ -129,4 +129,20 @@ class TestRubyKnowledgeStore < Test::Unit::TestCase
 
     assert_equal 1, tables.size, 'memories table should exist after migration'
   end
+
+  # 10. migration 003 で _sqlite_mcp_meta に hints_json/recipe_sql/recipe_label が追加されること
+  def test_migration_003_extends_meta_columns
+    tmpdb = File.join(@tmpdir, 'migrator_003.db')
+    migrator = RubyKnowledgeStore::Migrator.new(tmpdb, migrations_dir: MIGRATIONS_DIR)
+    migrator.run
+
+    require 'sqlite3'
+    db = SQLite3::Database.new(tmpdb)
+    columns = db.execute('PRAGMA table_info(_sqlite_mcp_meta)').map { |row| row[1] }
+    db.close
+
+    assert_includes columns, 'hints_json'
+    assert_includes columns, 'recipe_sql'
+    assert_includes columns, 'recipe_label'
+  end
 end

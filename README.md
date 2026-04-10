@@ -22,6 +22,14 @@ store.store('PicoRuby GPIO class', source: 'picoruby/picoruby:docs/gpio')
 store.close
 ```
 
+## Migrations
+
+- `001_schema.sql` — base `memories` / `memories_vec` tables.
+- `002_update_meta.sql` — initial `_sqlite_mcp_meta` table (3 columns).
+- `003_extend_meta.sql` — extend `_sqlite_mcp_meta` with `hints_json` / `recipe_sql` / `recipe_label` columns for the chiebukuro-mcp agent-ready schema. Backward compatible: older readers that do not know the new columns continue to work.
+
+Recipe and clarification_field **data** is populated outside this repo, from `dotfiles/chiebukuro-mcp/scripts/meta_patches/*.yml` via `apply_meta_patches.rb`. This repo owns schema migrations only.
+
 ## Development
 
 ```bash
