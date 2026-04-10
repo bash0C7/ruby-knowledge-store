@@ -195,4 +195,36 @@ class TestRubyKnowledgeStore < Test::Unit::TestCase
   ensure
     FileUtils.remove_entry(tmpdir) if tmpdir
   end
+
+  def test_migrator_rolls_back_on_failure
+    tmpdir = Dir.mktmpdir
+    db_path = File.join(tmpdir, 'rollback.db')
+    migrations_dir = File.join(tmpdir, 'migrations')
+    FileUtils.mkdir_p(migrations_dir)
+
+    # A valid migration followed by one that will fail partway through.
+    File.write(File.join(migrations_dir, '001_init.sql'), <<~SQL)
+      CREATE TABLE t (id INTEGER);
+    SQL
+    # The second file has a valid statement followed by a broken one.
+    # execute_batch runs all statements; the second will raise.
+    File.write(File.join(migrations_dir, '002_break.sql'), <<~SQL)
+      CREATE TABLE ok_table (id INTEGER);
+      INVALID SQL HERE;
+    SQL
+
+    migrator = RubyKnowledgeStore::Migrator.new(db_path, migrations_dir: migrations_dir)
+    assert_raises(SQLite3::SQLException) { migrator.run }
+
+    db = SQLite3::Database.new(db_path)
+    # 001 should have been applied and recorded.
+    recorded = db.execute("SELECT filename FROM _schema_migrations ORDER BY filename").flatten
+    assert_equal ['001_init.sql'], recorded
+    # ok_table must NOT exist — the 002 transaction was rolled back.
+    ok_tables = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ok_table'")
+    assert_empty ok_tables, 'transaction should have rolled back ok_table from 002'
+    db.close
+  ensure
+    FileUtils.remove_entry(tmpdir) if tmpdir
+  end
 end

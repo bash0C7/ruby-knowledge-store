@@ -24,11 +24,13 @@ module RubyKnowledgeStore
         filename = File.basename(path)
         next if applied.include?(filename)
 
-        db.execute_batch(File.read(path))
-        db.execute(
-          'INSERT INTO _schema_migrations(filename, applied_at) VALUES (?, ?)',
-          [filename, Time.now.utc.iso8601]
-        )
+        db.transaction do
+          db.execute_batch(File.read(path))
+          db.execute(
+            'INSERT INTO _schema_migrations(filename, applied_at) VALUES (?, ?)',
+            [filename, Time.now.utc.iso8601]
+          )
+        end
       end
     ensure
       db&.close
