@@ -92,6 +92,8 @@ module RubyKnowledgeStore
         "mruby trunk git diff: "
       when %r{\Apicoruby/picoruby:docs/(.+)\z}
         "PicoRuby #{$1} gem ドキュメント: "
+      when %r{\Aruby/ruby:rdoc/trunk/(.+)\z}
+        "Ruby trunk #{$1} クラス ruby/ruby trunk RDoc ドキュメント: "
       else
         ""
       end

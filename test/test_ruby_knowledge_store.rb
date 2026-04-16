@@ -83,6 +83,16 @@ class TestRubyKnowledgeStore < Test::Unit::TestCase
     store.close
   end
 
+  # 6b. ruby/ruby rdoc trunk のプレフィックスにクラス名と trunk が含まれること
+  def test_embedding_text_ruby_rdoc_trunk_class_prefix
+    embedder = StubEmbedder.new
+    store = RubyKnowledgeStore::Store.new(@db_path, embedder: embedder)
+    store.store('Box クラスの説明', source: 'ruby/ruby:rdoc/trunk/Ruby::Box')
+    assert_match(/Ruby::Box/, embedder.last_input)
+    assert_match(/trunk/, embedder.last_input)
+    store.close
+  end
+
   # 7. 長文は 2000 文字で truncate されること
   def test_embedding_text_truncated_for_long_content
     embedder = StubEmbedder.new
